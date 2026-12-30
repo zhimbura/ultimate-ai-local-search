@@ -39,6 +39,11 @@ pub fn parse_json<T: DeserializeOwned>(command: &str, output: &CommandOutput) ->
         .map_err(|error| BackendError::Failed(format!("ast-index {command}: unparsable output: {error}")))
 }
 
+/// Whether `explore` ran and matched nothing. It says so in plain text, even with `--format json`.
+pub fn found_no_symbols(output: &CommandOutput) -> bool {
+    output.success() && output.stdout.trim_start().starts_with("explore: no symbols matched")
+}
+
 /// The error for a repository without an index. The orchestrator adds the repository name.
 pub fn missing_index() -> BackendError {
     BackendError::Unavailable("ast-index has no index for this repository; run `ast-index rebuild` in it".into())

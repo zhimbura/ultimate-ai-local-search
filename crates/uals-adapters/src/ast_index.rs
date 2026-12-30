@@ -26,8 +26,8 @@ use uals_core::types::{
 use crate::path_filter::PathFilter;
 use parse::{
     DefinitionRow, Explore, ExploreSymbol, FileStampRow, QueryResult, STATE_SQL, SpanRow, StateRow, SymbolList,
-    UsageItem, UsageList, container_name, definition_extents_sql, definitions_sql, file_stamps_sql, missing_index,
-    normalize_kind, parse_json, spans_sql,
+    UsageItem, UsageList, container_name, definition_extents_sql, definitions_sql, file_stamps_sql, found_no_symbols,
+    missing_index, normalize_kind, parse_json, spans_sql,
 };
 use runner::require_folder;
 pub use runner::{AstIndexRunner, CommandOutput, ProcessRunner};
@@ -226,8 +226,12 @@ impl AstIndexBackend {
             return Ok(Vec::new());
         }
         let filter = PathFilter::new(&request.paths)?;
-        let explored: Explore =
-            self.run_json(repo, "explore", &["explore", "--format", "json", "--", request.query.trim()]).await?;
+        let args = ["explore", "--format", "json", "--", request.query.trim()].map(str::to_owned);
+        let output = self.runner.run(&repo.root, &args).await?;
+        if found_no_symbols(&output) {
+            return Ok(Vec::new());
+        }
+        let explored: Explore = parse_json("explore", &output)?;
         let mut hits: Vec<Hit> = explored
             .symbols
             .iter()

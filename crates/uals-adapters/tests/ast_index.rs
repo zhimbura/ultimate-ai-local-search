@@ -273,6 +273,22 @@ async fn path_negations_alone_drop_only_the_matching_hits() {
 }
 
 #[tokio::test]
+async fn a_natural_query_without_matching_symbols_is_an_empty_answer() {
+    let nothing = ok("explore: no symbols matched 'retry with a delay'\n".into());
+    let runner = Arc::new(FakeRunner::new().on("explore", nothing));
+    let request = SearchRequest {
+        query: "retry with a delay".into(),
+        kind: QueryKind::Natural,
+        fetch_limit: 10,
+        paths: Vec::new(),
+    };
+
+    let answer = backend(&runner).search(&repo(), &request).await.unwrap();
+
+    assert!(answer.hits.is_empty());
+}
+
+#[tokio::test]
 async fn natural_keeps_the_order_of_explore() {
     let runner = Arc::new(FakeRunner::new().on("explore", recorded("explore_retry_backoff.json")));
     let request = SearchRequest {
