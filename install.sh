@@ -286,6 +286,8 @@ fi
 # it has to be downloaded), so uninstall.sh removes it with one folder and touches nothing of the
 # user's uv.
 SEMBLE_BIN=""
+# The SEMBLE_DEPS_BEFORE that the Semble in $SEMBLE_HOME was installed with.
+SEMBLE_DEPS_MARK="$SEMBLE_HOME/deps-before"
 semble_is_pinned() { [ -x "$1" ] && [ "$("$1" --version 2>/dev/null | first_version)" = "$SEMBLE_VERSION" ]; }
 
 install_semble() {
@@ -294,7 +296,8 @@ install_semble() {
     ok "semble $SEMBLE_VERSION found on PATH ($SEMBLE_BIN): used as it is"
     return
   fi
-  if semble_is_pinned "$SEMBLE_HOME/bin/semble"; then
+  # An install with other dependencies is replaced: that is how a broken one gets repaired.
+  if semble_is_pinned "$SEMBLE_HOME/bin/semble" && [ "$(cat "$SEMBLE_DEPS_MARK" 2>/dev/null)" = "$SEMBLE_DEPS_BEFORE" ]; then
     SEMBLE_BIN="$SEMBLE_HOME/bin/semble"
     ok "semble $SEMBLE_VERSION already installed ($SEMBLE_BIN)"
     return
@@ -322,6 +325,7 @@ install_semble() {
     UV_PYTHON_INSTALL_DIR="$SEMBLE_HOME/python" UV_PYTHON_BIN_DIR="$SEMBLE_HOME/python-bin" \
     UV_CACHE_DIR="$TMP_ROOT/uv-cache" UV_LINK_MODE=copy \
     "$uv_bin" tool install --force --python "$SEMBLE_PYTHON" --exclude-newer "$SEMBLE_DEPS_BEFORE" "$SEMBLE_SPEC" >"$log" 2>&1 || { cat "$log" >&2; die "cannot install $SEMBLE_SPEC"; }
+  printf '%s\n' "$SEMBLE_DEPS_BEFORE" > "$SEMBLE_DEPS_MARK"
   SEMBLE_BIN="$SEMBLE_HOME/bin/semble"
   ok "semble $SEMBLE_VERSION → $SEMBLE_BIN"
 }
@@ -631,6 +635,8 @@ case ":$PATH:" in
      echo "  $step) $BIN_DIR is not on your PATH. To use the 'uals' command, add this line to your shell profile:"
      echo "       export PATH=\"$BIN_DIR:\$PATH\"";;
 esac
+step=$((step + 1))
+echo "  $step) In the folder with your repositories, run ${B}uals refresh${N} once: it builds the symbol index."
 if [ -n "$OLD_BACKEND" ]; then
   step=$((step + 1))
   echo "  $step) uals still uses the old semantic backend ($OLD_BACKEND), not $SEMANTIC: set semantic.default = $(toml_str "$SEMANTIC") in $UALS_CONFIG_PATH, or remove that file and run the installer again."
