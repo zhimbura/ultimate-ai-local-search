@@ -12,6 +12,40 @@ uals is not a hosted service. It has no account, no server of its own and no tel
 
 On 24 real code-search tasks, Claude Code with uals needed a third fewer turns, a fifth fewer tokens and two thirds less time, and found the right code more often. See [What it saves](#what-it-saves).
 
+## Quick start
+
+1. **Install** (macOS or Linux):
+
+   ```bash
+   git clone https://github.com/zhimbura/ultimate-ai-local-search.git
+   cd ultimate-ai-local-search
+   ./install.sh
+   ```
+
+   At the end the installer checks itself. Each line should start with `✓`; under any other line there is a hint.
+
+2. **Build the symbol index**, once, in the folder with your repositories:
+
+   ```bash
+   cd ~/work
+   uals refresh
+   ```
+
+3. **Restart your agent** and ask it as usual, for example "where is the retry logic?" or "who calls markFailed?". Claude Code finds uals by itself. To make it use uals first, copy [rules/CLAUDE.snippet.md](rules/CLAUDE.snippet.md) into your `CLAUDE.md`, or [rules/AGENTS.snippet.md](rules/AGENTS.snippet.md) into `AGENTS.md`.
+
+You can also search from the terminal. You do not need to know the name of the class:
+
+```text
+$ uals search "retry with a delay" --limit 1
+1. sample-android · /work/sample-android/core/src/main/kotlin/sample/core/RetryPolicy.kt:7-18 · class RetryPolicy · definition · semble#1 ast-index#3
+     7 | class RetryPolicy(
+     8 |     val maxAttempts: Int = 3,
+     9 |     private val baseDelayMs: Long = 200,
+   ...
+```
+
+Something is wrong? See [Troubleshooting](#troubleshooting). What is new: [CHANGELOG.md](CHANGELOG.md).
+
 ## What it saves
 
 Claude Code (Sonnet) solved the same 24 code-search tasks with uals and without it, twice each. The code base: 4 private Android and Kotlin repositories in one folder, about 4 300 indexed source files. Without uals, the agent had the built-in Read, Grep and Glob tools and the ast-index command line. Everything else was the same in both runs: the model, the instructions, the hooks and the permissions.
@@ -127,7 +161,19 @@ cd ultimate-ai-local-search
 ./install.sh
 ```
 
-Then restart your agent. `install.sh` runs on macOS and Linux from a checkout.
+Then restart your agent and run `uals refresh` once in the folder with your repositories. `install.sh` runs on macOS and Linux from a checkout.
+
+### Update
+
+```bash
+cd ultimate-ai-local-search
+git pull
+./install.sh
+```
+
+Then restart your agent. Your config and indexes stay. [CHANGELOG.md](CHANGELOG.md) says what changed.
+
+### What the installer does
 
 **What it installs and where:**
 
@@ -159,7 +205,7 @@ At the end it runs `uals doctor` and exits with its code. It never edits shell r
 
 Environment: `UALS_DOWNLOAD_BASE` (release download base URL, for tests), `CLAUDE_CONFIG` (the Claude Code config; default `~/.claude.json`), `UALS_CONFIG` (the uals config to write). For the claude-context option also: the API keys of the embedder providers, `OLLAMA_HOST`, `MILVUS_PORT`, `MILVUS_HEALTH_PORT` and `MILVUS_VERSION` (see `.env.example`).
 
-**Re-run safety.** You can run `install.sh` again. It skips what is installed, keeps your config and records only what it created.
+**Re-run safety.** You can run `install.sh` again. It skips what is installed, keeps your config and records only what it created. It replaces a Semble in its own folder whose dependencies differ from the tested ones, so a second run also repairs a broken Semble.
 
 **The claude-context option.** `./install.sh --semantic claude-context` also sets up:
 
@@ -453,6 +499,24 @@ If `uals` is not on the `PATH` of Claude Code, write the full path in `command`.
 
 ## Troubleshooting
 
+Start with `uals doctor`: it checks every part and prints a hint under each problem.
+
+| What you see | What to do |
+|---|---|
+| The agent does not use uals | Restart the agent after the install. Then add the [rules](rules/) to your `CLAUDE.md` or `AGENTS.md`. |
+| `uals: command not found` | Add `~/.local/bin` to your `PATH`. |
+| `ast-index unavailable (... no index ...)` | Run `uals refresh` in the folder with your repositories. |
+| `✗ semble: ... the search failed` | Run `git pull` and `./install.sh` in the uals checkout: it repairs Semble. |
+| `semble timeout` on the first search | Semble is building its index. Search again in a minute. |
+| New code is not found | Run `uals refresh`. To refresh after each edit, see [Keeping indexes fresh](#keeping-indexes-fresh). |
+| `usages` says `by name: ... still loading` | The language server is loading your project. Ask again later; a large Android project takes minutes. |
+| `usages` says `kotlin-lsp is off by default` | Turn it on, see [Precise usages](#precise-usages). |
+| uals searches the wrong repositories | Run `uals workspace` to see what it found, then pass `--workspace`. |
+
+Still broken? [Open an issue](https://github.com/zhimbura/ultimate-ai-local-search/issues) with the output of `uals doctor`. It contains paths from your machine: remove what you do not want to share.
+
+More detail:
+
 - `uals doctor` checks the config, ast-index, the semantic backend and the MCP registration. One line per check: `✓` ok, `!` warning, `✗` failure, `-` skipped. It exits with 1 when a check failed.
 - `uals doctor` does more than read. For Semble it runs a search in a temporary folder under the system temp folder; the first run may download the model and may take up to 120 s. For claude-context it calls the local embedder and creates and then deletes a test collection `uals_doctor_<pid>` in Milvus.
 - `uals status` shows what each backend knows about each repository. `not indexed (no index; run ...)` means run `uals refresh`.
@@ -519,7 +583,7 @@ scripts/check-private.sh         # no absolute home paths or private names in tr
 git config core.hooksPath .githooks   # run check-private.sh before every commit
 ```
 
-`rust-toolchain.toml` pins the Rust toolchain. CI runs fmt, clippy and tests on Linux and macOS, plus cargo-deny, `check-private.sh` and shellcheck. The `install` job builds a release binary, packs it with `scripts/package-release.sh` (the script the release workflow uses), then runs `scripts/ci-install-check.sh` on Linux (x86_64, musl) and macOS (arm64): install, install again (the manifest and the `~/.claude.json` backups do not change), `uals doctor`, uninstall (files return to the state before the install). `scripts/check-pins.sh` checks that the tool versions in `install.sh` match the ones `uals doctor` was tested with.
+`rust-toolchain.toml` pins the Rust toolchain. CI runs fmt, clippy and tests on Linux and macOS, plus cargo-deny, `check-private.sh` and shellcheck. The `install` job builds a release binary, packs it with `scripts/package-release.sh` (the script the release workflow uses), then runs `scripts/ci-install-check.sh` on Linux (x86_64, musl) and macOS (arm64): install, install again (the manifest and the `~/.claude.json` backups do not change), `uals doctor`, uninstall (files return to the state before the install). A release takes its text from `CHANGELOG.md` (`scripts/changelog-section.sh`), and CI fails when the current version has no section there. `scripts/check-pins.sh` checks that the tool versions in `install.sh` match the ones `uals doctor` was tested with.
 
 **Crates:**
 
