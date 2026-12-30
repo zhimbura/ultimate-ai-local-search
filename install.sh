@@ -12,6 +12,9 @@ UALS_REPO="zhimbura/ultimate-ai-local-search"
 AST_INDEX_VERSION="3.56.0"          # minimum; uals was tested with it
 SEMBLE_SPEC="semble[mcp]==0.7.3"
 SEMBLE_VERSION="0.7.3"
+# Semble's dependencies are taken as they were on this day: it does not cap them, and a later major
+# release breaks it (tokenizers 1.0 did). Move it together with SEMBLE_VERSION.
+SEMBLE_DEPS_BEFORE="2026-11-17T00:00:00Z"
 CLAUDE_CONTEXT_VERSION="0.1.16"
 NODE_MIN="22.12.0"                  # a claude-context dependency uses require(ESM)
 UV_VERSION="0.13.8"
@@ -318,7 +321,7 @@ install_semble() {
   UV_TOOL_DIR="$SEMBLE_HOME/tools" UV_TOOL_BIN_DIR="$SEMBLE_HOME/bin" \
     UV_PYTHON_INSTALL_DIR="$SEMBLE_HOME/python" UV_PYTHON_BIN_DIR="$SEMBLE_HOME/python-bin" \
     UV_CACHE_DIR="$TMP_ROOT/uv-cache" UV_LINK_MODE=copy \
-    "$uv_bin" tool install --force --python "$SEMBLE_PYTHON" "$SEMBLE_SPEC" >"$log" 2>&1 || { cat "$log" >&2; die "cannot install $SEMBLE_SPEC"; }
+    "$uv_bin" tool install --force --python "$SEMBLE_PYTHON" --exclude-newer "$SEMBLE_DEPS_BEFORE" "$SEMBLE_SPEC" >"$log" 2>&1 || { cat "$log" >&2; die "cannot install $SEMBLE_SPEC"; }
   SEMBLE_BIN="$SEMBLE_HOME/bin/semble"
   ok "semble $SEMBLE_VERSION → $SEMBLE_BIN"
 }
