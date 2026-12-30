@@ -419,16 +419,51 @@ pub struct ResolvedReferences {
     pub root: PathBuf,
     /// File extensions, without the dot, whose usages the server sees.
     pub extensions: Vec<String>,
+    /// Which Gradle source sets the server surely looked at for this definition.
+    pub source_sets: SeenSourceSets,
     pub references: Vec<Reference>,
 }
 
 impl ResolvedReferences {
-    /// Whether the server saw the whole file `path`: it lies in the loaded project and has one of
-    /// the server's extensions.
+    /// Whether the server surely saw the whole file `path`: it lies in the loaded project, has one
+    /// of the server's extensions and is not in a source set the server may have left out.
     pub fn covers(&self, path: &Path) -> bool {
+        let Ok(inside) = path.strip_prefix(&self.root) else { return false };
         let extension = path.extension().and_then(|ext| ext.to_str()).unwrap_or_default();
-        path.starts_with(&self.root) && self.extensions.iter().any(|known| known == extension)
+        self.extensions.iter().any(|known| known == extension)
+            && source_set(inside).is_none_or(|set| self.source_sets.contains(set))
     }
+}
+
+/// The Gradle source sets (`src/<set>/`) in which a usage the server did not return refers to
+/// something else. In the others the server may not have looked, so a usage it did not return there
+/// says nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeenSourceSets {
+    All,
+    /// `main`.
+    Main,
+    /// The main source sets of a multiplatform module but `androidMain`: `commonMain`, `iosMain`, ...
+    SharedMain,
+    None,
+}
+
+impl SeenSourceSets {
+    fn contains(self, set: &str) -> bool {
+        match self {
+            Self::All => true,
+            Self::Main => set == "main",
+            Self::SharedMain => set.ends_with("Main") && set != "androidMain",
+            Self::None => false,
+        }
+    }
+}
+
+/// The Gradle source set of `path`: the folder after the first `src`, if any.
+pub fn source_set(path: &Path) -> Option<&str> {
+    let mut folders = path.parent()?.components().map(|part| part.as_os_str());
+    folders.find(|folder| *folder == "src")?;
+    folders.next()?.to_str()
 }
 
 /// A definition in a `usages` answer and how its usages were found.
@@ -537,6 +572,39 @@ mod tests {
     fn unknown_symbol_kind_becomes_other() {
         let kind: SymbolKind = serde_json::from_str("\"annotation\"").unwrap();
         assert_eq!(kind, SymbolKind::Other);
+    }
+
+    #[test]
+    fn a_server_covers_only_the_source_sets_it_surely_saw() {
+        let root = Path::new("/w/src/test/app");
+        let covers = |source_sets, path: &str| {
+            let answer = ResolvedReferences {
+                server: "kotlin-lsp".into(),
+                root: root.to_path_buf(),
+                extensions: vec!["kt".into()],
+                source_sets,
+                references: Vec::new(),
+            };
+            answer.covers(&root.join(path))
+        };
+        let covered = |source_sets| {
+            let sets = ["main", "commonMain", "iosMain", "androidMain", "test", "commonTest", "release", "freeRelease"];
+            sets.into_iter()
+                .filter(|set| covers(source_sets, &format!("core/src/{set}/kotlin/A.kt")))
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(covered(SeenSourceSets::All).len(), 8);
+        assert_eq!(covered(SeenSourceSets::Main), ["main"]);
+        assert_eq!(covered(SeenSourceSets::SharedMain), ["commonMain", "iosMain"]);
+        assert!(covered(SeenSourceSets::None).is_empty());
+        // A file in no source set; the folders above the project do not count.
+        assert!(covers(SeenSourceSets::Main, "core/A.kt"));
+        assert!(covers(SeenSourceSets::Main, "src/A.kt"));
+        // A package named `src`.
+        assert!(covers(SeenSourceSets::Main, "core/src/main/kotlin/src/demo/A.kt"));
+        assert!(!covers(SeenSourceSets::All, "core/src/main/java/A.java"));
+        assert!(!covers(SeenSourceSets::All, "/w/other/A.kt"));
     }
 
     #[test]

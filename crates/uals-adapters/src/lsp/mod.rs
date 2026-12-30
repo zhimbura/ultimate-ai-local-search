@@ -10,6 +10,7 @@
 //! project; then it answers `Unavailable` and the usages stay by name until a later call.
 
 mod client;
+mod ignored;
 mod languages;
 
 use std::collections::HashMap;
@@ -367,7 +368,7 @@ impl ReferenceResolver for LspPool {
             .await?;
         *slot.last_used.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
 
-        let references = parse_locations(&answer, &[(&boundary, &repo.root)]);
+        let mut references = parse_locations(&answer, &[(&boundary, &repo.root)]);
         if references.is_empty() && spec.empty_is_unknown {
             return Err(BackendError::Unavailable(format!(
                 "{} found no usages; its index of {} may not be built",
@@ -375,10 +376,15 @@ impl ReferenceResolver for LspPool {
                 root.display()
             )));
         }
+        let mut ignored: HashMap<PathBuf, bool> = HashMap::new();
+        references.retain(|reference| {
+            !*ignored.entry(reference.path.clone()).or_insert_with(|| ignored::is_ignored(&repo.root, &reference.path))
+        });
         Ok(ResolvedReferences {
             server: spec.name.to_owned(),
             root: root.clone(),
             extensions: spec.extensions.iter().map(|e| (*e).to_owned()).collect(),
+            source_sets: languages::seen_source_sets(spec, path.strip_prefix(&root).unwrap_or(&path)),
             references,
         })
     }

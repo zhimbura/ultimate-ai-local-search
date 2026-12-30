@@ -15,8 +15,8 @@ use uals_core::backend::{BackendError, DefinitionSource, ReferenceResolver, Sear
 use uals_core::config::Config;
 use uals_core::types::{
     BackendAnswer, BackendId, BackendResult, BackendStatus, Definition, Hit, IndexState, LineRange, QueryKind,
-    Reference, Repo, ResolvedReferences, SearchAllAnswer, SearchRequest, Snippet, SymbolKind, SymbolSpan, Usage,
-    UsageAnswer, UsagesResponse, Workspace,
+    Reference, Repo, ResolvedReferences, SearchAllAnswer, SearchRequest, SeenSourceSets, Snippet, SymbolKind,
+    SymbolSpan, Usage, UsageAnswer, UsagesResponse, Workspace,
 };
 
 type SearchReply = dyn Fn(&Repo, &SearchRequest) -> Result<BackendAnswer, BackendError> + Send + Sync;
@@ -938,6 +938,7 @@ impl ReferenceResolver for LoadServer {
             server: "kotlin-lsp".into(),
             root: repo.root.clone(),
             extensions: vec!["kt".into()],
+            source_sets: SeenSourceSets::All,
             references: vec![reference("Use.kt", 3), reference("New.kt", 5)],
         })
     }

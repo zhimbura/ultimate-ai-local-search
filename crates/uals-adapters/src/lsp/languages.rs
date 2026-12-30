@@ -3,6 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
+use uals_core::types::{SeenSourceSets, source_set};
+
 /// Placeholder in a server command for its per-project state folder.
 pub const STATE_DIR: &str = "{state}";
 
@@ -47,6 +49,8 @@ pub struct ServerSpec {
     /// A Gradle init script for the server's project import, written to the state folder before
     /// each start and passed in `IJ_JAVA_OPTIONS`; empty for none.
     pub gradle_init_script: &'static str,
+    /// The server loads a Gradle project without some source sets (see [`seen_source_sets`]).
+    pub partial_gradle_import: bool,
 }
 
 /// The jdtls launcher argument that keeps Eclipse metadata out of the project folders.
@@ -69,6 +73,7 @@ pub const SERVERS: &[ServerSpec] = &[
         on_by_default: false,
         initialization_options: "",
         gradle_init_script: include_str!("kotlin_lsp_android.gradle"),
+        partial_gradle_import: true,
     },
     ServerSpec {
         name: "jdtls",
@@ -87,6 +92,7 @@ pub const SERVERS: &[ServerSpec] = &[
         // No build: nothing writes classes into `bin/` of the project.
         initialization_options: r#"{"settings": {"java": {"autobuild": {"enabled": false}}}}"#,
         gradle_init_script: "",
+        partial_gradle_import: false,
     },
     ServerSpec {
         name: "gopls",
@@ -100,6 +106,7 @@ pub const SERVERS: &[ServerSpec] = &[
         on_by_default: true,
         initialization_options: "",
         gradle_init_script: "",
+        partial_gradle_import: false,
     },
     ServerSpec {
         name: "rust-analyzer",
@@ -113,6 +120,7 @@ pub const SERVERS: &[ServerSpec] = &[
         on_by_default: true,
         initialization_options: "",
         gradle_init_script: "",
+        partial_gradle_import: false,
     },
     ServerSpec {
         name: "typescript-language-server",
@@ -127,6 +135,7 @@ pub const SERVERS: &[ServerSpec] = &[
         on_by_default: true,
         initialization_options: "",
         gradle_init_script: "",
+        partial_gradle_import: false,
     },
     ServerSpec {
         name: "pyright",
@@ -140,6 +149,7 @@ pub const SERVERS: &[ServerSpec] = &[
         on_by_default: true,
         initialization_options: "",
         gradle_init_script: "",
+        partial_gradle_import: false,
     },
     ServerSpec {
         name: "clangd",
@@ -153,6 +163,7 @@ pub const SERVERS: &[ServerSpec] = &[
         on_by_default: true,
         initialization_options: "",
         gradle_init_script: "",
+        partial_gradle_import: false,
     },
     ServerSpec {
         name: "sourcekit-lsp",
@@ -166,6 +177,7 @@ pub const SERVERS: &[ServerSpec] = &[
         on_by_default: true,
         initialization_options: "",
         gradle_init_script: "",
+        partial_gradle_import: false,
     },
 ];
 
@@ -197,6 +209,23 @@ pub fn project_root(spec: &ServerSpec, file: &Path, boundary: &Path) -> PathBuf 
         }
     }
     boundary.to_path_buf()
+}
+
+/// The source sets in which `spec` surely looked for usages of a declaration in `file`, a path
+/// inside the project. kotlin-lsp loads one build variant of an Android module, without its tests
+/// (see `kotlin_lsp_android.gradle`), and does not link Android code to the shared code of a
+/// multiplatform module.
+pub fn seen_source_sets(spec: &ServerSpec, file: &Path) -> SeenSourceSets {
+    if !spec.partial_gradle_import {
+        return SeenSourceSets::All;
+    }
+    match source_set(file) {
+        None => SeenSourceSets::All,
+        Some("main") => SeenSourceSets::Main,
+        Some(set) if set.ends_with("Main") => SeenSourceSets::SharedMain,
+        // The file itself may not be loaded.
+        Some(_) => SeenSourceSets::None,
+    }
 }
 
 /// The LSP `languageId` of a file.
@@ -278,6 +307,20 @@ mod tests {
         assert_eq!(server_for(Path::new("x.tsx")).map(|s| s.name), Some("typescript-language-server"));
         assert_eq!(server_for(Path::new("README.md")), None);
         assert_eq!(server_for(Path::new("Makefile")), None);
+    }
+
+    #[test]
+    fn the_seen_source_sets_follow_the_declaration() {
+        let kotlin = server_named("kotlin-lsp").unwrap();
+        let seen = |set: &str| seen_source_sets(kotlin, &Path::new("core/src").join(set).join("kotlin/A.kt"));
+
+        assert_eq!(seen("main"), SeenSourceSets::Main);
+        assert_eq!(seen("commonMain"), SeenSourceSets::SharedMain);
+        assert_eq!(seen("release"), SeenSourceSets::None);
+        assert_eq!(seen("test"), SeenSourceSets::None);
+        assert_eq!(seen_source_sets(kotlin, Path::new("app/Store.kt")), SeenSourceSets::All);
+        let gopls = server_named("gopls").unwrap();
+        assert_eq!(seen_source_sets(gopls, Path::new("src/release/a.go")), SeenSourceSets::All);
     }
 
     #[test]

@@ -4,7 +4,8 @@
 //! returns that the name search missed are added. When the symbol is qualified (`Store.load`) and
 //! a server answered for every declaration, a usage by name in a file a server saw whole, that no
 //! server returned, refers to another declaration and is dropped. Otherwise such usages stay,
-//! unattributed: a declaration without an answer may be the one they refer to.
+//! unattributed: a declaration without an answer may be the one they refer to, and a server may
+//! have loaded the project without some source sets (see `ResolvedReferences::covers`).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -125,7 +126,7 @@ fn read_lines(path: &Path) -> Option<Vec<String>> {
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
-    use uals_core::types::{BackendId, Reference, SymbolKind};
+    use uals_core::types::{BackendId, Reference, SeenSourceSets, SymbolKind};
 
     fn reference(path: &str, line: u32) -> Reference {
         Reference { path: PathBuf::from(path), line }
@@ -159,6 +160,7 @@ mod tests {
             server: "kotlin-lsp".into(),
             root: PathBuf::from(root),
             extensions: vec!["kt".into()],
+            source_sets: SeenSourceSets::All,
             references,
         }
     }
@@ -246,6 +248,38 @@ mod tests {
     }
 
     #[test]
+    fn a_qualified_symbol_keeps_usages_in_source_sets_the_server_may_not_have_seen() {
+        let repos = [repo("app", "/w/app")];
+        let mut found = [found(
+            "app",
+            vec![
+                usage("app", "/w/app/core/src/main/kotlin/A.kt", 3),
+                usage("app", "/w/app/core/src/main/kotlin/B.kt", 7),
+                usage("app", "/w/app/core/src/release/kotlin/C.kt", 5),
+                usage("app", "/w/app/core/src/test/kotlin/StoreTest.kt", 9),
+            ],
+        )];
+        let definitions = vec![definition("/w/app/core/src/main/kotlin/Store.kt", 2, "Store")];
+        let answer = ResolvedReferences {
+            source_sets: SeenSourceSets::Main,
+            ..resolved("/w/app", vec![reference("/w/app/core/src/main/kotlin/A.kt", 3)])
+        };
+
+        merge_all(&repos, &mut found, definitions, vec![Ok(answer)], true);
+
+        // B.kt:7 is another `load`; C.kt:5 and StoreTest.kt:9 may be this one, so they stay,
+        // unattributed.
+        assert_eq!(
+            lines(&found),
+            vec![
+                ("/w/app/core/src/main/kotlin/A.kt".into(), 3, Some(0)),
+                ("/w/app/core/src/release/kotlin/C.kt".into(), 5, None),
+                ("/w/app/core/src/test/kotlin/StoreTest.kt".into(), 9, None),
+            ]
+        );
+    }
+
+    #[test]
     fn a_qualified_symbol_keeps_unconfirmed_usages_when_a_declaration_got_no_answer() {
         let repos = [repo("app", "/w/app")];
         let mut found = [found("app", vec![usage("app", "/w/app/A.kt", 3), usage("app", "/w/app/B.kt", 7)])];
@@ -271,6 +305,7 @@ mod tests {
             server: "kotlin-lsp".into(),
             root: root.clone(),
             extensions: vec!["kt".into()],
+            source_sets: SeenSourceSets::All,
             references: vec![Reference { path: path.clone(), line: 3 }],
         })];
 

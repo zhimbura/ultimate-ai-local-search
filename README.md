@@ -218,7 +218,8 @@ web (ast-index)
 ```
 
 - `[n]` after a line number is the declaration the usage refers to. A line without `[n]` was found by name only.
-- `Container.name` keeps the usages of that declaration. A usage by name that the server did not return, in a file the server loaded, refers to another declaration and is left out. Without a container, every usage stays.
+- `Container.name` keeps the usages of that declaration. A usage by name that the server did not return, in a file the server loaded, refers to another declaration and is left out. kotlin-lsp does not load every Gradle source set, so where it may not have looked such usages stay without `[n]`; see Limits. Without a container, every usage stays.
+- Usages in files that a `.gitignore` excludes, such as generated code in `build/`, are left out.
 - The declarations come from the ast-index index, so precise usages need one (`uals refresh`).
 - A server that is missing, still loading, or cannot load the project does not break the answer: its declaration says `by name:` and why, and its usages are found by name.
 
@@ -246,7 +247,7 @@ uals starts jdtls with `--jvm-arg=-Djava.import.generatesMetadataFilesAtProjectR
 
 **Start and memory.** A server starts on the first `usages` call that needs it. That call waits at most `lsp.ready_wait_ms` (10 s) for the project to load. A large Gradle project takes longer, so the first answers are by name until kotlin-lsp is ready. A server stops after `lsp.idle_minutes` (30) without calls. kotlin-lsp takes about 1.6 GB per project. `status` lists the running servers; `doctor` lists the installed ones.
 
-**Limits.** clangd needs a `compile_commands.json` and sourcekit-lsp a built index; when they return nothing, uals does not trust the empty answer and keeps the usages by name. Name search finds one usage per line, so a line with two calls gets the mark of one of them. kotlin-lsp 271 fails the import of many Android projects ([Kotlin/kotlin-lsp#253](https://github.com/Kotlin/kotlin-lsp/issues/253)). uals passes it a Gradle init script that turns off the androidTest and unit-test components of Android variants for the import only; the import then passes, but usages from test sources are found by name only. The first import of a large Android project takes about 5 minutes and up to 5 GB, a later one about 2 minutes. jdtls does not load Android modules. A server that reports that it could not load the project gets no trust for an empty answer: its usages are found by name.
+**Limits.** clangd needs a `compile_commands.json` and sourcekit-lsp a built index; when they return nothing, uals does not trust the empty answer and keeps the usages by name. Name search finds one usage per line, so a line with two calls gets the mark of one of them. kotlin-lsp 271 fails the import of many Android projects ([Kotlin/kotlin-lsp#253](https://github.com/Kotlin/kotlin-lsp/issues/253)). uals passes it a Gradle init script that turns off the androidTest and unit-test components of Android variants for the import only; the import then passes, but usages from test sources are found by name only. The same holds for the source sets of the build variants it does not load (`src/release`, a flavor) and for Android code that calls the shared code of a multiplatform module. The first import of a large Android project takes about 5 minutes and up to 5 GB, a later one about 2 minutes. jdtls does not load Android modules. A server that reports that it could not load the project gets no trust for an empty answer: its usages are found by name.
 
 ### Command line
 

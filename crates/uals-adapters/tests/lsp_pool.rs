@@ -9,7 +9,7 @@ use serde_json::Value;
 use uals_adapters::lsp::LspPool;
 use uals_core::backend::{BackendError, ReferenceResolver};
 use uals_core::config::{LspConfig, LspServerConfig};
-use uals_core::types::{Definition, Reference, Repo, SymbolKind};
+use uals_core::types::{Definition, Reference, Repo, SeenSourceSets, SymbolKind};
 
 const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake_lsp.py");
 
@@ -271,6 +271,41 @@ async fn kotlin_lsp_imports_android_projects_with_the_test_components_off() {
     assert!(script.starts_with(&state.path().join("kotlin-lsp").display().to_string()), "{script}");
     let text = std::fs::read_to_string(script).unwrap();
     assert!(text.contains("enableAndroidTest = false") && text.contains("enableUnitTest = false"), "{text}");
+    pool.shutdown().await;
+}
+
+#[tokio::test]
+async fn kotlin_lsp_vouches_only_for_the_source_sets_it_loads() {
+    let fx = MixedRepo::new();
+    for set in ["main", "commonMain"] {
+        let folder = fx.path(&format!("core/src/{set}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("Store.kt"), "class Store {\n    fun load() = 1\n}\n").unwrap();
+    }
+    let state = tempfile::tempdir().unwrap();
+    let pool = pool(vec![fx.server("kotlin-lsp", "app/Use.kt", &[("FAKE_PROGRESS", "full")])], 10_000, state.path());
+
+    let main = pool.references(&fx.repo, &fx.definition("core/src/main/Store.kt", 2, "load")).await.unwrap();
+    let shared = pool.references(&fx.repo, &fx.definition("core/src/commonMain/Store.kt", 2, "load")).await.unwrap();
+
+    assert_eq!(main.source_sets, SeenSourceSets::Main);
+    assert_eq!(shared.source_sets, SeenSourceSets::SharedMain);
+    pool.shutdown().await;
+}
+
+#[tokio::test]
+async fn usages_in_files_git_ignores_are_left_out() {
+    let fx = MixedRepo::new();
+    std::fs::create_dir_all(fx.path("app/build/generated")).unwrap();
+    std::fs::write(fx.path("app/build/generated/Use.kt"), "fun main() {\n\n    Store().load()\n}\n").unwrap();
+    std::fs::write(fx.path(".gitignore"), "build/\n").unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let server = fx.server("kotlin-lsp", "app/build/generated/Use.kt", &[("FAKE_PROGRESS", "full")]);
+    let pool = pool(vec![server], 10_000, state.path());
+
+    let answer = pool.references(&fx.repo, &fx.definition("app/Store.kt", 2, "load")).await.unwrap();
+
+    assert_eq!(answer.references, []);
     pool.shutdown().await;
 }
 
